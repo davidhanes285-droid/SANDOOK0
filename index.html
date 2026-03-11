@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>إدارة صندوق العشيرة</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; margin: 0; padding: 0; }
+        .admin-bar { background: #2c3e50; color: white; padding: 15px; text-align: center; position: sticky; top: 0; z-index: 1000; box-shadow: 0 2px 10px rgba(0,0,0,0.2); }
+        .stats-bar { background: #ffffff; padding: 15px; text-align: center; border-bottom: 2px solid #3498db; font-size: 1.2em; font-weight: bold; color: #2c3e50; }
+        .search-container { background: #fff; padding: 10px; text-align: center; border-bottom: 1px solid #ddd; }
+        .search-input { width: 80%; max-width: 400px; padding: 10px; border: 2px solid #3498db; border-radius: 25px; outline: none; font-size: 1em; text-align: center; }
+        .admin-bar button { padding: 8px 12px; cursor: pointer; background: #3498db; color: white; border: none; border-radius: 4px; margin: 2px; font-weight: bold; }
+        .export-btn { background: #27ae60 !important; }
+        .reset-btn { background: #e67e22 !important; }
+        .member-list { display: flex; flex-wrap: wrap; gap: 20px; padding: 20px; justify-content: center; }
+        .member-card { background: white; border-radius: 12px; padding: 20px; width: 280px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); text-align: right; border: 1px solid #e0e0e0; }
+        .member-card.admin-mode { border: 2px dashed #3498db; background: #fdfdfd; }
+        .edit-input { width: 100%; margin-bottom: 10px; padding: 8px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; display: block; }
+        .label-text { font-size: 0.9em; color: #666; margin-bottom: 2px; display: block; }
+        h3 { margin: 0 0 10px 0; color: #2980b9; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+        .total-highlight { color: #27ae60; font-size: 1.4em; }
+        .delete-btn { background: #e74c3c; color: white; border: none; border-radius: 4px; padding: 5px; width: 100%; cursor: pointer; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<div class="admin-bar">
+    <span id="modeText">وضع المشاهدة 👁️</span>
+    <button onclick="login()" id="loginBtn">دخول المدير 🔐</button>
+    <button onclick="exportToExcel()" id="exportBtn" class="export-btn" style="display:none;">تحميل تقرير Excel 📥</button>
+    <button onclick="resetMonthly()" id="resetBtn" class="reset-btn" style="display:none;">بداية شهر جديد (تصفير) 🔄</button>
+</div>
+
+<div class="stats-bar">
+    المجموع الكلي: <span id="totalAmount" class="total-highlight">0</span> د.ع
+</div>
+
+<div class="search-container">
+    <input type="text" id="searchInput" class="search-input" placeholder="🔍 ابحث عن اسم..." onkeyup="render()">
+</div>
+
+<div id="membersList" class="member-list"></div>
+
+<script>
+    const firebaseConfig = {
+        apiKey: "AIzaSyCxvIOf6Jmdc0wMvWfX19AtJHB_XyLtqFc",
+        authDomain: "sandook26-415d1.firebaseapp.com",
+        databaseURL: "https://sandook26-415d1-default-rtdb.firebaseio.com",
+        projectId: "sandook26-415d1",
+        storageBucket: "sandook26-415d1.firebasestorage.app",
+        messagingSenderId: "955030254672",
+        appId: "1:955030254672:web:1f4d2a54331c6761f80d55"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let isAdmin = false;
+    let membersData = [];
+
+    db.ref('members').on('value', (snapshot) => {
+        membersData = snapshot.val() || [];
+        calculateTotal();
+        render();
+    });
+
+    function calculateTotal() {
+        let total = 0;
+        membersData.forEach(m => { total += Number(m.amount || 0); });
+        document.getElementById('totalAmount').innerText = total.toLocaleString();
+    }
+
+    function login() {
+        const pass = prompt("أدخل كلمة مرور المدير:");
+        if(pass === "1234") { 
+            isAdmin = true;
+            document.getElementById('modeText').innerText = "وضع المدير ✅";
+            document.getElementById('loginBtn').style.display = 'none';
+            document.getElementById('exportBtn').style.display = 'inline-block';
+            document.getElementById('resetBtn').style.display = 'inline-block';
+            render();
+        }
+    }
+
+    function resetMonthly() {
+        if(confirm("هل أنت متأكد من تصفير حالة الدفع لجميع الأعضاء لبداية شهر جديد؟ (الأسماء ستبقى كما هي)")) {
+            const updatedData = membersData.map(m => ({
+                ...m,
+                paid: false,
+                date: "",
+                amount: 0 // Optional: reset amount to 0 too? Let's keep it 0 for a clean start.
+            }));
+            db.ref('members').set(updatedData);
+            alert("تم التصفير بنجاح!");
+        }
+    }
+
+    function exportToExcel() {
+        let csvContent = "\uFEFF"; 
+        csvContent += "الاسم,عدد الأفراد,المبلغ,الحالة,التاريخ\n";
+        membersData.forEach(m => {
+            const status = m.paid ? "مدفوع" : "غير مدفوع";
+            csvContent += `${m.name},${m.count},${m.amount},${status},${m.date || '-'}\n`;
+        });
+        const encodedUri = encodeURI("data:text/csv;charset=utf-8," + csvContent);
+        const link = document.createElement("a");
+        link.setAttribute("href", encodedUri);
+        link.setAttribute("download", "report.csv");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }
+
+    function render() {
+        const container = document.getElementById('membersList');
+        const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+        container.innerHTML = '';
+        
+        membersData.forEach((m, index) => {
+            if (m.name.toLowerCase().includes(searchTerm)) {
+                const card = document.createElement('div');
+                card.className = `member-card ${isAdmin ? 'admin-mode' : ''}`;
+                
+                if(!isAdmin) {
+                    card.innerHTML = `
+                        <h3>${m.name}</h3>
+                        <p><b>عدد الأفراد:</b> ${m.count || 0}</p>
+                        <p><b>المبلغ:</b> ${Number(m.amount || 0).toLocaleString()} د.ع</p>
+                        <p><b>الحالة:</b> ${m.paid ? '✅ مدفوع' : '❌ غير مدفوع'}</p>
+                        <small>تاريخ الدفع: ${m.date || '-'}</small>
+                    `;
+                } else {
+                    card.innerHTML = `
+                        <span class="label-text">الاسم:</span>
+                        <input class="edit-input" value="${m.name}" onchange="updateMember(${index}, 'name', this.value)">
+                        <span class="label-text">عدد الأفراد:</span>
+                        <input type="number" class="edit-input" value="${m.count || 0}" onchange="updateMember(${index}, 'count', this.value)">
+                        <span class="label-text">المبلغ:</span>
+                        <input type="number" class="edit-input" value="${m.amount || 0}" onchange="updateMember(${index}, 'amount', this.value)">
+                        <span class="label-text">الحالة:</span>
+                        <select class="edit-input" onchange="updateMember(${index}, 'paid', this.value === 'true')">
+                            <option value="false" ${!m.paid?'selected':''}>غير مدفوع</option>
+                            <option value="true" ${m.paid?'selected':''}>مدفوع</option>
+                        </select>
+                        <span class="label-text">التاريخ:</span>
+                        <input type="date" class="edit-input" value="${m.date || ''}" onchange="updateMember(${index}, 'date', this.value)">
+                        <button class="delete-btn" onclick="deleteMember(${index})">حذف العضو</button>
+                    `;
+                }
+                container.appendChild(card);
+            }
+        });
+
+        if(isAdmin) {
+            const addBtn = document.createElement('div');
+            addBtn.innerHTML = `<button onclick="addMember()" style="padding:20px; cursor:pointer; background:#27ae60; color:white; border:none; border-radius:12px; width:280px; font-size:1.1em; margin: 10px;">+ إضافة عضو جديد</button>`;
+            container.appendChild(addBtn);
+        }
+    }
+
+    function updateMember(index, field, value) {
+        membersData[index][field] = value;
+        db.ref('members').set(membersData);
+    }
+
+    function addMember() {
+        const newMember = { name: "اسم جديد", count: 1, amount: 0, paid: false, date: "" };
+        membersData.push(newMember);
+        db.ref('members').set(membersData);
+    }
+
+    function deleteMember(index) {
+        if(confirm("هل أنت متأكد من الحذف؟")) {
+            membersData.splice(index, 1);
+            db.ref('members').set(membersData);
+        }
+    }
+</script>
+</body>
+</html>
